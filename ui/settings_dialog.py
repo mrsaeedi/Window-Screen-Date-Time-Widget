@@ -1,7 +1,7 @@
 """
 ui/settings_dialog.py
 
-Modal dialog for editing all user-configurable options: title/seconds/date
+Dialog for editing all user-configurable options: title/seconds/date
 visibility, always-on-top, run-at-startup, 12h/24h format, calendar type,
 widget theme (simple/glass), language, font size, opacity, and the list of
 visible cities.
@@ -13,20 +13,27 @@ config to disk.
 
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QRadioButton,
-    QButtonGroup, QComboBox, QSlider, QPushButton, QGroupBox, QScrollArea, QWidget,
+    QButtonGroup, QComboBox, QSlider, QPushButton, QGroupBox, QScrollArea, QWidget, QFrame,
 )
 from PyQt6.QtCore import Qt
 
 from config.constants import CITIES_DB
 from config.translations import TRANSLATIONS
+from ui.components.update_panel import UpdatePanel
 
 
 class SettingsDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.parent = parent
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowCloseButtonHint)
+        flags = Qt.WindowType.Dialog | Qt.WindowType.WindowCloseButtonHint
+        if parent.config['always_on_top']:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
         self._init_ui()
+        area = parent.screen().availableGeometry()
+        self.resize(min(self.sizeHint().width(), area.width()), area.height() * 2 // 3)
+        self.setSizeGripEnabled(True)
 
     def _init_ui(self) -> None:
         lang = self.parent.config['lang']
@@ -35,7 +42,8 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(380)
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if lang == 'fa' else Qt.LayoutDirection.LeftToRight)
 
-        layout = QVBoxLayout()
+        content = QWidget()
+        layout = QVBoxLayout(content)
 
         self.chk_title = QCheckBox(t['show_title'])
         self.chk_title.setChecked(self.parent.config.get('show_title', True))
@@ -158,8 +166,16 @@ class SettingsDialog(QDialog):
         btn_save.setStyleSheet("padding: 6px; font-weight: bold; background-color: #00FFCC; color: #111111; border-radius: 4px;")
         btn_save.clicked.connect(self._save_settings)
         layout.addWidget(btn_save)
+        layout.addWidget(UpdatePanel(lang, self))
 
-        self.setLayout(layout)
+        settings_scroll = QScrollArea()
+        settings_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        settings_scroll.setWidgetResizable(True)
+        settings_scroll.setWidget(content)
+
+        dialog_layout = QVBoxLayout(self)
+        dialog_layout.setContentsMargins(0, 0, 0, 0)
+        dialog_layout.addWidget(settings_scroll)
 
     def _save_settings(self) -> None:
         selected = [code for code, chk in self.city_checkboxes.items() if chk.isChecked()] or ['TEH']

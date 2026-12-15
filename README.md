@@ -30,6 +30,7 @@ Built with Python and PyQt6 · Supports both Jalali (Persian) and Gregorian cale
 - 🗓️ **Dual calendar support** — Jalali (Shamsi) and Gregorian, switchable from settings.
 - 🪟 **Frameless floating widget** — draggable, adjustable opacity, always-on-top.
 - ⏱️ **Built-in stopwatch** — open/close independently from the clock view.
+- 🧮 **Four-function calculator** in the widget's right-click menu.
 - 🚀 **Launch on Windows startup**, toggleable from Settings.
 - 💾 **Config stored safely** under `AppData\Roaming`, so updates never wipe your settings.
 
@@ -42,6 +43,24 @@ Grab the latest installer from the [**Releases**](https://github.com/mrsaeedi/Wi
 3. Launch it from the Start Menu, or let it start automatically with Windows.
 
 > **Note:** the download counter badge above reflects downloads across all published GitHub Releases.
+
+### In-app updates
+
+Starting with v1.3.0, open **Widget Settings → Update** to check for a new stable release. After you confirm, the widget downloads and verifies the installer, installs the update in the background, and reopens. Windows may ask for permission if the installer requires elevation.
+
+### Build and publish a Windows release
+
+Set the new version in `config/version.py` and add a section to [CHANGELOG.md](CHANGELOG.md). In PowerShell, from the repository root, activate the development environment and run the following. Set `$iscc` to the location of `ISCC.exe` if Inno Setup 6 was installed elsewhere.
+
+```powershell
+python -m pip install -r requirements.txt pyinstaller
+$version = python -c "from config.version import APP_VERSION; print(APP_VERSION)"
+python -m PyInstaller --noconfirm --onedir --windowed --name TimeWidget --icon assets/icon.ico --add-data "assets/icon.ico:." main.pyw
+$iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+& $iscc "/DAppVersion=$version" .\packaging\TimeWidget.iss
+```
+
+Test `dist\ScreenTimeWidget_Setup.exe` on Windows. Create a tag matching the version, such as `v1.3.0`, and publish a stable GitHub Release with the changelog entry and the installer asset named `ScreenTimeWidget_Setup.exe`. Mark the release as latest. Keep the AppId in the installer definition and the name `TimeWidget.exe` stable so existing installations upgrade in place. The updater uses the SHA-256 digest that GitHub provides for the uploaded asset.
 
 ### 🛠️ Developer Guide
 
@@ -108,8 +127,7 @@ screen_time/
 - **Adding a city**: add an entry to `CITIES_DB` in `config/constants.py` with its IANA timezone name — no other file needs touching.
 
 ### 🗒️ Changelog
-- **v1.1.0** — Added full calendar view (Jalali + Gregorian, holiday highlights, month navigation), modularized the entire codebase into `config/ / core/ / ui/`.
-- **v1.0.0** — Initial release: multi-city clocks, stopwatch, Windows startup integration.
+See [CHANGELOG.md](CHANGELOG.md) for all releases.
 
 ---
 
@@ -125,6 +143,7 @@ screen_time/
 - 🗓️ **پشتیبانی از تقویم شمسی و میلادی** — قابل تغییر از تنظیمات.
 - 🪟 **حالت ویجت بدون حاشیه** — قابل جابه‌جایی، تغییر شفافیت و همیشه روی دسکتاپ.
 - ⏱️ **زمان‌سنج داخلی** — با امکان باز و بسته کردن جداگانه از ساعت.
+- 🧮 **ماشین‌حساب چهارعمل اصلی** در منوی راست‌کلیک ویجت.
 - 🚀 **اجرای خودکار با استارت ویندوز** — قابل تنظیم در بخش Settings.
 - 💾 **ذخیره‌سازی ایمن تنظیمات** در مسیر `AppData\Roaming`، بدون از دست رفتن هنگام آپدیت.
 
@@ -137,6 +156,12 @@ screen_time/
 3. برنامه از منوی Start یا با اجرای خودکار در استارتاپ در دسترس خواهد بود.
 
 > **نکته:** برچسب شمارشگر دانلود بالای صفحه، مجموع دانلود از تمام Release هایی که روی گیت‌هاب منتشر شده رو نشون می‌ده.
+
+### به‌روزرسانی داخل برنامه
+
+از نسخهٔ ۱.۳.۰ به بعد، در **تنظیمات ویجت ← به‌روزرسانی** می‌توانید نسخهٔ جدید را بررسی کنید. پس از تأیید، برنامه فایل را دانلود و بررسی می‌کند، نصب را در پس‌زمینه انجام می‌دهد و دوباره باز می‌شود. اگر نصب به دسترسی مدیریتی نیاز داشته باشد، ویندوز ممکن است تأیید بخواهد.
+
+فرمان‌های ساخت نصاب و مراحل انتشار در [راهنمای انتشار ویندوز](#build-and-publish-a-windows-release) آمده‌اند.
 
 ### 🛠️ راهنمای توسعه (برای برنامه‌نویسان)
 
@@ -203,7 +228,7 @@ screen_time/
 - **افزودن یک شهر جدید**: کافیه یک آیتم به `CITIES_DB` در `config/constants.py` با نام timezone استاندارد IANA اضافه کنید.
 
 ### 🗒️ تاریخچه تغییرات
-- **نسخه ۱.۱.۰** — افزودن نمای کامل تقویم (شمسی و میلادی، هایلایت تعطیلات، ناوبری بین ماه‌ها)، و ماژولار شدن کامل ساختار پروژه به `config/ / core/ / ui/`.
-- **نسخه ۱.۰.۰** — انتشار اولیه: ساعت چندشهری، زمان‌سنج، اجرای خودکار در استارتاپ ویندوز.
+- **نسخه ۱.۳.۰** — ماشین‌حساب، به‌روزرسانی و نصب از داخل برنامه، تنظیمات اسکرول‌شونده و قابل تغییر اندازه، و اصلاح عرض ویجت و رفتار همیشه‌روی‌پنجره‌ها.
+- [تاریخچهٔ کامل نسخه‌ها](CHANGELOG.md)
 
 <p align="right"><a href="#-فارسی">⬆ بازگشت به بالا</a></p>

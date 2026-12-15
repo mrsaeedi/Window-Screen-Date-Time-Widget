@@ -59,8 +59,7 @@ def build_container_qss(theme: str) -> str:
 
 
 def build_panel_qss(theme: str) -> str:
-    """QSS for a nested sub-panel sitting inside the main container
-    (currently only the timer panel)."""
+    """QSS for the timer and calculator panels."""
     if theme == 'glass':
         return """
             QWidget {

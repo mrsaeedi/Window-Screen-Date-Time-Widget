@@ -14,6 +14,7 @@ from ui.clock_widget import ClockWidget
 
 def main() -> None:
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     widget = ClockWidget()
     widget.show()
     sys.exit(app.exec())

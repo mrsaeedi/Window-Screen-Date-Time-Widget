@@ -3,8 +3,7 @@ ui/clock_widget.py
 
 The main frameless, always-on-desktop widget. Responsibilities:
 - own the persisted config (load/save via config.settings_store)
-- lay out and show/hide its three areas: the clock list, the timer panel,
-  and the calendar panel
+- lay out and show/hide the clocks, timer, calendar, and calculator
 - react to user interaction: dragging the window, the right-click menu, and
   opening the settings dialog
 - tick every second to refresh the displayed time/date
@@ -15,10 +14,11 @@ All calendar-grid math and stopwatch bookkeeping live in `CalendarPanel` /
 config to them.
 """
 
+import sys
 from datetime import datetime
 
 import pytz
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QMenu, QApplication
+from PyQt6.QtWidgets import QApplication, QGridLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 from PyQt6.QtCore import Qt, QTimer, QPoint
 from PyQt6.QtGui import QFont, QAction, QIcon
 
@@ -27,6 +27,8 @@ from config.translations import TRANSLATIONS
 from config.settings_store import load_config, save_config, resource_path
 from core.startup_manager import set_windows_startup
 from core.datetime_formatter import format_time, format_date
+from core.window_topmost import sync_window_topmost
+from ui.components.calculator_panel import CalculatorPanel
 from ui.components.clock_row import ClockRowWidget
 from ui.components.timer_panel import TimerPanel
 from ui.components.calendar_panel import CalendarPanel
@@ -40,6 +42,7 @@ class ClockWidget(QWidget):
         self._old_pos = QPoint()
         self.config = load_config()
         self.clock_rows: dict = {}
+        self._settings_dialog = None
 
         self._init_ui()
 
@@ -57,7 +60,10 @@ class ClockWidget(QWidget):
         self.container = QWidget(self)
         self.container.setObjectName("GlassContainer")
         ensure_styled_background(self.container)
-        self.container_layout = QVBoxLayout(self.container)
+        self.clock_card_layout = QGridLayout(self.container)
+        self.clock_card_layout.setColumnStretch(0, 1)
+        self.container_layout = QVBoxLayout()
+        self.clock_card_layout.addLayout(self.container_layout, 0, 0)
         self.main_layout.addWidget(self.container)
 
         self.lbl_main_title = QLabel()
@@ -74,17 +80,35 @@ class ClockWidget(QWidget):
         self.calendar_container = QWidget(self)
         self.calendar_container.setObjectName("GlassContainer")
         ensure_styled_background(self.calendar_container)
-        calendar_layout = QVBoxLayout(self.calendar_container)
-        calendar_layout.setContentsMargins(0, 0, 0, 0)
+        self.calendar_card_layout = QGridLayout(self.calendar_container)
+        self.calendar_card_layout.setContentsMargins(0, 0, 0, 0)
+        self.calendar_card_layout.setColumnStretch(0, 1)
         self.calendar_panel = CalendarPanel()
         self.calendar_panel.back_clicked.connect(self.switch_to_clock_view)
-        calendar_layout.addWidget(self.calendar_panel)
+        self.calendar_card_layout.addWidget(self.calendar_panel, 0, 0)
         self.main_layout.addWidget(self.calendar_container)
+
+        self.calculator_panel = CalculatorPanel()
+        self.calculator_panel.closed.connect(self.toggle_calculator)
+        self.main_layout.addWidget(self.calculator_panel, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.calculator_panel.hide()
+
+        self.calculator_close = QPushButton('×', self)
+        self.calculator_close.setFixedSize(24, 24)
+        self.calculator_close.setFont(QFont('Segoe UI', 13, QFont.Weight.Bold))
+        self.calculator_close.setStyleSheet("""
+            QPushButton { color: #FF6868; background: transparent; border: 0; border-radius: 4px; }
+            QPushButton:hover, QPushButton:focus { background: #593537; }
+        """)
+        self.calculator_close.clicked.connect(self.toggle_calculator)
+        self.calculator_close.hide()
 
         self.apply_config()
 
         self.clock_timer = QTimer(self)
         self.clock_timer.timeout.connect(self.update_clocks_display)
+        if sys.platform == 'win32':
+            self.clock_timer.timeout.connect(self._sync_topmost)
         self.clock_timer.start(1000)
 
         self.update_clocks_display()
@@ -102,8 +126,11 @@ class ClockWidget(QWidget):
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if self.config['always_on_top']:
             flags |= Qt.WindowType.WindowStaysOnTopHint
-        self.setWindowFlags(flags)
-        self.show()
+        if self.windowFlags() != flags:
+            self.setWindowFlags(flags)
+        if not self.isVisible():
+            self.show()
+        self._sync_topmost()
 
         self.setWindowOpacity(self.config['opacity'])
 
@@ -126,9 +153,14 @@ class ClockWidget(QWidget):
             self.calendar_container.hide()
             self.container.show()
 
+        self._place_calculator_close()
+        self.calculator_close.setAccessibleName(t['calculator_close'])
+        self.calculator_close.setToolTip(t['calculator_close'])
+
         self._apply_title(is_fa, t)
         self._rebuild_clock_rows(is_fa)
         self._apply_timer_panel(is_fa)
+        self.calculator_panel.apply_appearance(self.config['lang'], theme)
         self._apply_margins()
 
         self.update_clocks_display()
@@ -195,15 +227,21 @@ class ClockWidget(QWidget):
         if minimal:
             m = 8 + shadow_room
             self.main_layout.setContentsMargins(m, m, m, m)
-            self.container_layout.setContentsMargins(10, 10, 10, 10)
+            self.clock_card_layout.setContentsMargins(10, 10, 10, 10)
         else:
             m = 14 + shadow_room
             self.main_layout.setContentsMargins(m, m, m, m)
-            self.container_layout.setContentsMargins(16, 16, 16, 16)
+            self.clock_card_layout.setContentsMargins(16, 16, 16, 16)
 
     def _force_shrink(self) -> None:
-        self.resize(10, 10)
-        self.adjustSize()
+        self.clock_card_layout.activate()
+        self.calendar_card_layout.activate()
+        self.main_layout.activate()
+        self.resize(self.sizeHint())
+
+    def _sync_topmost(self) -> None:
+        if sys.platform == 'win32' and self.isVisible() and not self.isMinimized():
+            sync_window_topmost(int(self.winId()), self.config['always_on_top'])
 
     # --- live updates -----------------------------------------------------
 
@@ -242,6 +280,32 @@ class ClockWidget(QWidget):
             self.timer_panel.reset()
         self.apply_config()
 
+    def toggle_calculator(self) -> None:
+        show_calculator = self.calculator_panel.isHidden()
+        self.calculator_panel.setVisible(show_calculator)
+        self._place_calculator_close()
+        self._force_shrink()
+        if show_calculator:
+            area = self.screen().availableGeometry()
+            x = max(area.left(), min(self.x(), area.x() + area.width() - self.width()))
+            y = max(area.top(), min(self.y(), area.y() + area.height() - self.height()))
+            self.move(x, y)
+            self.activateWindow()
+            self.calculator_panel.setFocus()
+
+    def _place_calculator_close(self) -> None:
+        button = self.calculator_close
+        self.clock_card_layout.removeWidget(button)
+        self.calendar_card_layout.removeWidget(button)
+        if self.calculator_panel.isHidden():
+            button.hide()
+            return
+
+        layout = (self.calendar_card_layout if self.config.get('view_mode') == 'calendar'
+                  else self.clock_card_layout)
+        layout.addWidget(button, 0, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        button.show()
+
     # --- window dragging (frameless window) --------------------------------
 
     def mousePressEvent(self, event) -> None:
@@ -265,22 +329,26 @@ class ClockWidget(QWidget):
         if self.config['lang'] == 'fa':
             context_menu.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
 
-        action_timer = QAction(t['timer'], self)
+        action_timer = QAction(t['timer'], context_menu)
         action_timer.setCheckable(True)
         action_timer.setChecked(self.config.get('show_timer_section', False))
         action_timer.triggered.connect(self.toggle_timer_section_visibility)
 
         is_calendar_view = self.config.get('view_mode', 'clock') == 'calendar'
         if is_calendar_view:
-            action_calendar = QAction(t['back_to_clock'], self)
+            action_calendar = QAction(t['back_to_clock'], context_menu)
             action_calendar.triggered.connect(self.switch_to_clock_view)
         else:
-            action_calendar = QAction(t['calendar'], self)
+            action_calendar = QAction(t['calendar'], context_menu)
             action_calendar.triggered.connect(self.switch_to_calendar_view)
 
-        action_settings = QAction(t['settings'], self)
-        action_minimize = QAction(t['minimize'], self)
-        action_close = QAction(t['close'], self)
+        action_calculator = QAction(t['calculator'], context_menu)
+        action_calculator.setCheckable(True)
+        action_calculator.setChecked(not self.calculator_panel.isHidden())
+
+        action_settings = QAction(t['settings'], context_menu)
+        action_minimize = QAction(t['minimize'], context_menu)
+        action_close = QAction(t['close'], context_menu)
 
         action_settings.triggered.connect(self.open_settings)
         action_minimize.triggered.connect(self.showMinimized)
@@ -289,14 +357,27 @@ class ClockWidget(QWidget):
         if not is_calendar_view:
             context_menu.addAction(action_timer)
         context_menu.addAction(action_calendar)
+        context_menu.addAction(action_calculator)
         context_menu.addSeparator()
         context_menu.addAction(action_settings)
         context_menu.addAction(action_minimize)
         context_menu.addSeparator()
         context_menu.addAction(action_close)
 
-        context_menu.exec(event.globalPos())
+        if context_menu.exec(event.globalPos()) is action_calculator:
+            self.toggle_calculator()
+        context_menu.deleteLater()
 
     def open_settings(self) -> None:
-        dialog = SettingsDialog(self)
-        dialog.exec()
+        if self._settings_dialog is None:
+            dialog = SettingsDialog(self)
+            dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            dialog.finished.connect(self._settings_closed)
+            self._settings_dialog = dialog
+
+        self._settings_dialog.showNormal()
+        self._settings_dialog.raise_()
+        self._settings_dialog.activateWindow()
+
+    def _settings_closed(self) -> None:
+        self._settings_dialog = None
